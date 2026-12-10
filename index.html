@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="ホロステージ" />
+  <meta name="theme-color" content="#06070c" />
+  <title>折りたたみホロステージ</title>
+
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- 全画面 WebGL キャンバス -->
+  <canvas id="stage" aria-label="折りたたみホロステージ"></canvas>
+
+  <!-- 設定シート表示時の折り目ガイド -->
+  <div id="fold-guide" class="fold-guide" aria-hidden="true">
+    <span class="fold-guide-label">折り目の位置</span>
+  </div>
+
+  <!-- 左上 HUD -->
+  <div class="hud">
+    <button id="btn-settings" class="icon-btn" type="button" aria-label="設定を開く" title="設定">⚙</button>
+    <button id="btn-face" class="icon-btn" type="button" aria-label="顔追跡をオン／オフ" title="顔追跡">👁</button>
+    <div id="status-pill" class="status-pill" data-state="idle">
+      <span class="status-dot"></span>
+      <span id="status-text">視点: ドラッグ</span>
+    </div>
+  </div>
+
+  <!-- 下中央ヒント -->
+  <div id="hint" class="hint">指でドラッグすると、のぞく角度が変わるよ</div>
+
+  <!-- 中央メッセージ -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- PC向けドロップガイド -->
+  <div id="drop-overlay" class="drop-overlay" aria-hidden="true">画像をドロップしてレイヤーに追加</div>
+
+  <!-- 設定シート背景 -->
+  <div id="backdrop" class="backdrop"></div>
+
+  <!-- 右スライドイン設定シート -->
+  <aside id="sheet" class="sheet" aria-label="設定シート">
+    <div class="sheet-header">
+      <h2 class="sheet-title">ホロステージ設定</h2>
+      <button id="btn-close" class="sheet-close" type="button" aria-label="閉じる">✕</button>
+    </div>
+
+    <div class="sheet-body">
+      <!-- 表示する画像 -->
+      <section class="section">
+        <h3 class="section-title">表示する画像</h3>
+        <div class="btn-row">
+          <button id="btn-add-img" class="btn primary" type="button">＋ 画像を追加</button>
+          <button id="btn-reset-sample" class="btn subtle" type="button">サンプルに戻す</button>
+          <input id="file-input" type="file" accept="image/png,image/webp,image/jpeg,image/gif" multiple hidden />
+        </div>
+        <p class="note">透過PNG・同サイズ書き出しのパーツを重ねると立体感が出ます（画像は端末内のみに保存）。</p>
+        <div id="layer-list" class="layer-list"></div>
+      </section>
+
+      <!-- 画像と舞台 -->
+      <section class="section">
+        <h3 class="section-title">画像と舞台</h3>
+
+        <div class="control">
+          <div class="control-head">
+            <label for="rng-size">大きさ</label>
+            <span id="val-size" class="control-val">60 mm</span>
+          </div>
+          <input id="rng-size" type="range" min="30" max="160" step="1" />
+        </div>
+
+        <div class="control fold-only">
+          <div class="control-head">
+            <label for="rng-zpos">前後の位置</label>
+            <span id="val-zpos" class="control-val">45 %</span>
+          </div>
+          <input id="rng-zpos" type="range" min="0" max="100" step="1" />
+        </div>
+
+        <label class="toggle-row">
+          <span class="toggle-label">
+            <span>ふわふわ浮かせる</span>
+          </span>
+          <span class="switch">
+            <input id="chk-float" type="checkbox" />
+            <span class="switch-track"></span>
+          </span>
+        </label>
+
+        <label class="toggle-row">
+          <span class="toggle-label">
+            <span>アクスタの台座</span>
+          </span>
+          <span class="switch">
+            <input id="chk-base" type="checkbox" />
+            <span class="switch-track"></span>
+          </span>
+        </label>
+
+        <label class="toggle-row">
+          <span class="toggle-label">
+            <span>正面パース補正</span>
+            <span class="toggle-sub">正面から見たときパーツがズレないように自動調整</span>
+          </span>
+          <span class="switch">
+            <input id="chk-persp" type="checkbox" />
+            <span class="switch-track"></span>
+          </span>
+        </label>
+
+        <label class="toggle-row">
+          <span class="toggle-label">
+            <span>奥行きジオラマ空間</span>
+            <span class="toggle-sub">画面の奥へ続く空間グリッドで立体感を強調</span>
+          </span>
+          <span class="switch">
+            <input id="chk-box" type="checkbox" />
+            <span class="switch-track"></span>
+          </span>
+        </label>
+      </section>
+
+      <!-- 画面と折り目 -->
+      <section class="section">
+        <h3 class="section-title">画面と折り目</h3>
+
+        <div class="control">
+          <div class="control-head">
+            <span>表示モード</span>
+          </div>
+          <div id="seg-mode" class="segmented">
+            <button type="button" data-value="fold">折りたたみ 2画面</button>
+            <button type="button" data-value="flat">平面 1画面</button>
+          </div>
+        </div>
+
+        <label class="toggle-row fold-only">
+          <span class="toggle-label">
+            <span>校正ガイド（光の柱）</span>
+            <span class="toggle-sub">折り目で柱がまっすぐつながるよう角度を合わせられます</span>
+          </span>
+          <span class="switch">
+            <input id="chk-cal" type="checkbox" />
+            <span class="switch-track"></span>
+          </span>
+        </label>
+
+        <div class="control fold-only">
+          <div class="control-head">
+            <label for="rng-fold">折り曲げ角度</label>
+            <span id="val-fold" class="control-val">105.0°</span>
+          </div>
+          <input id="rng-fold" type="range" min="90" max="180" step="0.5" />
+          <div class="btn-row">
+            <button id="btn-sensor-fold" class="btn subtle" type="button">📐 センサーから角度を取得</button>
+          </div>
+        </div>
+
+        <div class="control fold-only">
+          <div class="control-head">
+            <label for="rng-foldPos">折り目の位置</label>
+            <span id="val-foldPos" class="control-val">50.0 %</span>
+          </div>
+          <input id="rng-foldPos" type="range" min="20" max="80" step="0.5" />
+        </div>
+
+        <div class="control">
+          <div class="control-head">
+            <label for="rng-scale">画面の縮尺</label>
+            <span id="val-scale" class="control-val">0.160 mm/pt</span>
+          </div>
+          <input id="rng-scale" type="range" min="0.100" max="0.250" step="0.001" />
+          <p id="phys-size-note" class="note">いまの設定だと画面の横幅は <strong>-- mm</strong></p>
+        </div>
+      </section>
+
+      <!-- 顔追跡 -->
+      <section class="section">
+        <h3 class="section-title">顔追跡</h3>
+
+        <div class="control">
+          <div class="control-head">
+            <label for="rng-fov">カメラ画角（水平）</label>
+            <span id="val-fov" class="control-val">60°</span>
+          </div>
+          <input id="rng-fov" type="range" min="40" max="95" step="1" />
+        </div>
+
+        <div class="control">
+          <div class="control-head">
+            <label for="rng-camH">カメラの高さ（折り目から）</label>
+            <span id="val-camH" class="control-val">90 mm</span>
+          </div>
+          <input id="rng-camH" type="range" min="30" max="200" step="1" />
+        </div>
+
+        <div class="control">
+          <div class="control-head">
+            <label for="rng-camX">カメラの横位置</label>
+            <span id="val-camX" class="control-val">0 mm</span>
+          </div>
+          <input id="rng-camX" type="range" min="-80" max="80" step="1" />
+        </div>
+
+        <div class="control">
+          <div class="control-head">
+            <label for="rng-ipd">目の間隔（IPD）</label>
+            <span id="val-ipd" class="control-val">63.0 mm</span>
+          </div>
+          <input id="rng-ipd" type="range" min="50" max="75" step="0.5" />
+        </div>
+
+        <label class="toggle-row">
+          <span class="toggle-label">
+            <span>左右を反転</span>
+            <span class="toggle-sub">頭を動かした向きと逆に動くときにオン</span>
+          </span>
+          <span class="switch">
+            <input id="chk-mirror" type="checkbox" />
+            <span class="switch-track"></span>
+          </span>
+        </label>
+
+        <div class="control">
+          <div class="control-head">
+            <span>平滑化の強さ</span>
+          </div>
+          <div id="seg-smooth" class="segmented">
+            <button type="button" data-value="light">弱（俊敏）</button>
+            <button type="button" data-value="normal">標準</button>
+            <button type="button" data-value="strong">強（安定）</button>
+          </div>
+        </div>
+
+        <!-- 実機テスト用のリアルタイム診断情報 -->
+        <div id="diag-box" class="diag-box hidden"></div>
+      </section>
+    </div>
+  </aside>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
