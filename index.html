@@ -11,6 +11,7 @@
   <title>折りたたみホロステージ</title>
 
   <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;500;700&display=swap" rel="stylesheet" />
@@ -34,9 +35,10 @@
   </div>
 
   <!-- 左上 HUD -->
-  <div class="hud">
+  <div id="hud" class="hud">
     <button id="btn-settings" class="icon-btn" type="button" aria-label="設定を開く" title="設定">⚙</button>
     <button id="btn-face" class="icon-btn" type="button" aria-label="顔追跡をオン／オフ" title="顔追跡">👁</button>
+    <button id="btn-fullscreen" class="icon-btn" type="button" aria-label="全画面表示" title="全画面">⛶</button>
     <div id="status-pill" class="status-pill" data-state="idle">
       <span class="status-dot"></span>
       <span id="status-text">視点: ドラッグ</span>
@@ -48,6 +50,27 @@
 
   <!-- 中央メッセージ -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- iOS Safari 向け全画面起動ガイドモーダル -->
+  <div id="fs-modal" class="modal-overlay" aria-hidden="true">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="fs-modal-title">
+      <h2 id="fs-modal-title" class="modal-title">ブラウザのUIを消して全画面にする方法</h2>
+      <p class="modal-desc">
+        iOS の Safari では、通常のタブからアドレスバーを完全に消すことができません。<br />
+        <strong>ホーム画面に追加</strong>してから開くと、ブラウザUIのない完全な全画面で折り目もぴったり合います。
+      </p>
+      <ol class="modal-steps">
+        <li>Safari の <strong>共有ボタン（□に↑）</strong> をタップ</li>
+        <li>メニューから <strong>「ホーム画面に追加」</strong> をタップ</li>
+        <li>ホーム画面にできた <strong>「ホロステージ」</strong> アイコンから起動</li>
+      </ol>
+      <p class="modal-tip">※全画面で開いたあとは、画面をダブルタップすると左上のボタン類も隠せます。</p>
+      <div class="modal-actions">
+        <button id="btn-fs-adjust-fold" class="btn subtle" type="button">今のまま折り目位置を合わせる</button>
+        <button id="btn-fs-close" class="btn primary" type="button">閉じる</button>
+      </div>
+    </div>
+  </div>
 
   <!-- PC向けドロップガイド -->
   <div id="drop-overlay" class="drop-overlay" aria-hidden="true">画像をドロップしてレイヤーに追加</div>

@@ -35,12 +35,17 @@ import { measureFoldAngleFromSensor } from './tilt.js';
 const el = {
   canvas: document.getElementById('stage'),
   foldGuide: document.getElementById('fold-guide'),
+  hud: document.getElementById('hud'),
   btnSettings: document.getElementById('btn-settings'),
   btnFace: document.getElementById('btn-face'),
+  btnFullscreen: document.getElementById('btn-fullscreen'),
   statusPill: document.getElementById('status-pill'),
   statusText: document.getElementById('status-text'),
   hint: document.getElementById('hint'),
   toast: document.getElementById('toast'),
+  fsModal: document.getElementById('fs-modal'),
+  btnFsClose: document.getElementById('btn-fs-close'),
+  btnFsAdjustFold: document.getElementById('btn-fs-adjust-fold'),
   dropOverlay: document.getElementById('drop-overlay'),
   backdrop: document.getElementById('backdrop'),
   sheet: document.getElementById('sheet'),
@@ -94,8 +99,50 @@ let currentGeom = computeStageGeometry(cssWidth, cssHeight, settings);
 // 表示中レイヤー一覧: { id, name, depth, isSample, source, thumbUrl, blob?, t? }
 let layers = [];
 let sheetOpen = false;
+let hudHidden = false;
 let toastTimer = null;
 let hintDismissed = false;
+
+// ダブルタップ判定用（HUD 表示／非表示の鑑賞モード切替）
+let lastTapTime = 0;
+let lastTapX = 0;
+let lastTapY = 0;
+let pointerDownX = 0;
+let pointerDownY = 0;
+
+// ホーム画面追加（standalone）で全画面起動しているか判定
+function isStandaloneMode() {
+  return (
+    window.navigator.standalone === true ||
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.matchMedia('(display-mode: fullscreen)').matches
+  );
+}
+
+// Fullscreen API の状態取得・切替
+function getFullscreenElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement || null;
+}
+
+function updateFullscreenButton() {
+  // ホーム画面からすでに全画面起動している場合はボタンを隠す
+  if (isStandaloneMode()) {
+    el.btnFullscreen.classList.add('hidden');
+    return;
+  }
+  el.btnFullscreen.classList.remove('hidden');
+  el.btnFullscreen.classList.toggle('active', Boolean(getFullscreenElement()));
+}
+
+function setFsModalOpen(open) {
+  el.fsModal.classList.toggle('open', open);
+  el.fsModal.setAttribute('aria-hidden', open ? 'false' : 'true');
+}
+
+function setHudHidden(hidden) {
+  hudHidden = hidden;
+  el.hud.classList.toggle('hud-hidden', hidden);
+}
 
 // ドラッグ視点状態
 let userHasInteracted = false;
@@ -186,8 +233,9 @@ const tracker = new FaceTracker({
 
 // 画面サイズ・折り目ガイド・物理寸法表示を最新化
 function updateLayout() {
-  cssWidth = Math.max(1, window.innerWidth);
-  cssHeight = Math.max(1, window.innerHeight);
+  const vv = window.visualViewport;
+  cssWidth = Math.max(1, Math.round(vv ? vv.width : window.innerWidth));
+  cssHeight = Math.max(1, Math.round(vv ? vv.height : window.innerHeight));
   stageRenderer.resize(cssWidth, cssHeight);
   currentGeom = computeStageGeometry(cssWidth, cssHeight, settings);
 
@@ -447,6 +495,7 @@ async function addImageFiles(fileList) {
 // 設定シートの開閉
 function setSheetOpen(open) {
   sheetOpen = open;
+  if (open && hudHidden) setHudHidden(false);
   el.sheet.classList.toggle('open', open);
   el.backdrop.classList.toggle('open', open);
   el.btnSettings.classList.toggle('active', open);
@@ -472,6 +521,55 @@ function bindUIEvents() {
       return;
     }
     await tracker.start(settings.smooth);
+  });
+
+  // 全画面ボタン（対応ブラウザは Fullscreen API、iOS Safari はホーム画面追加ガイドを表示）
+  el.btnFullscreen.addEventListener('click', async () => {
+    dismissHint();
+    const root = document.documentElement;
+    if (getFullscreenElement()) {
+      try {
+        await (document.exitFullscreen?.() || document.webkitExitFullscreen?.());
+      } catch {
+        // 終了失敗は無視
+      }
+      updateFullscreenButton();
+      return;
+    }
+
+    const reqFs = root.requestFullscreen || root.webkitRequestFullscreen;
+    if (reqFs) {
+      try {
+        await reqFs.call(root);
+        updateFullscreenButton();
+        return;
+      } catch {
+        // iOS Safari 等で拒否・未対応の場合はガイドへフォールバック
+      }
+    }
+    setFsModalOpen(true);
+  });
+
+  document.addEventListener('fullscreenchange', () => {
+    updateFullscreenButton();
+    setTimeout(updateLayout, 100);
+  });
+  document.addEventListener('webkitfullscreenchange', () => {
+    updateFullscreenButton();
+    setTimeout(updateLayout, 100);
+  });
+
+  // 全画面ガイドモーダルの操作
+  el.btnFsClose.addEventListener('click', () => setFsModalOpen(false));
+  el.fsModal.addEventListener('click', (e) => {
+    if (e.target === el.fsModal) setFsModalOpen(false);
+  });
+  el.btnFsAdjustFold.addEventListener('click', () => {
+    setFsModalOpen(false);
+    setSheetOpen(true);
+    // 折り目の位置スライダーまで自動スクロール
+    const foldInput = document.getElementById('rng-foldPos');
+    foldInput?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
 
   // 画像追加ボタン＆ファイル選択
@@ -564,10 +662,12 @@ function bindUIEvents() {
     }
   });
 
-  // キャンバス上のドラッグ操作（カメラなしの仮想視点移動）
+  // キャンバス上のドラッグ操作（カメラなしの仮想視点移動）＆ダブルタップで HUD 表示切替
   el.canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     dismissHint();
+    pointerDownX = e.clientX;
+    pointerDownY = e.clientY;
     userHasInteracted = true;
     if (tracker.active) return;
 
@@ -591,8 +691,27 @@ function bindUIEvents() {
     dragPitch = clamp(dragStartPitch + dy * 0.24, minPitch, maxPitch);
   });
 
-  const endDrag = () => {
+  const endDrag = (e) => {
     dragging = false;
+    if (!e || e.type !== 'pointerup' || sheetOpen) return;
+    // ドラッグではなく短いタップだった場合のみダブルタップ判定
+    const moved = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
+    if (moved > 12) return;
+
+    const now = performance.now();
+    const dist = Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY);
+    if (now - lastTapTime < 320 && dist < 44) {
+      lastTapTime = 0;
+      const nextHidden = !hudHidden;
+      setHudHidden(nextHidden);
+      if (nextHidden) {
+        showToast('ボタンを隠しました（ダブルタップで再表示）', 2200);
+      }
+    } else {
+      lastTapTime = now;
+      lastTapX = e.clientX;
+      lastTapY = e.clientY;
+    }
   };
   el.canvas.addEventListener('pointerup', endDrag);
   el.canvas.addEventListener('pointercancel', endDrag);
@@ -666,6 +785,7 @@ function animate(nowMs) {
 // 初期化
 async function boot() {
   syncSettingsUI();
+  updateFullscreenButton();
   bindUIEvents();
   await initLayers();
   requestAnimationFrame(animate);

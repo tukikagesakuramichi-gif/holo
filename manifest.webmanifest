@@ -3,14 +3,15 @@
   "short_name": "ホロステージ",
   "description": "折りたたみスマホをL字に置いて2Dイラストを立体的に浮かび上がらせる裸眼ホログラム風Webアプリ",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#06070c",
   "theme_color": "#06070c",
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%2306070c'/%3E%3Ccircle cx='96' cy='96' r='62' fill='none' stroke='%23ff7ab6' stroke-width='8'/%3E%3Ccircle cx='96' cy='96' r='34' fill='%239db8ff' opacity='0.35'/%3E%3Cpath d='M96 48l11 33 35 1-28 21 10 33-28-20-28 20 10-33-28-21 35-1z' fill='%23ffe680'/%3E%3C/svg%3E",
+      "src": "./icon-192.png",
       "sizes": "192x192",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]
